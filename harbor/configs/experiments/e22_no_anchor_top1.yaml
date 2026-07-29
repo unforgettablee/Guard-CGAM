@@ -1,5 +1,5 @@
 name: e22_no_anchor_top1
-description: Full COGENT pipeline — no anchor in embedding (same as e21) + max 1 memory injected (top_k=1) to test whether reducing memory quantity helps avoid misleading signals
+description: Full CODEM pipeline — no anchor in embedding (same as e21) + max 1 memory injected (top_k=1) to test whether reducing memory quantity helps avoid misleading signals
 tasks_dir: harbor-tasks/swebench-verified
 start_index: 0
 end_index: 500

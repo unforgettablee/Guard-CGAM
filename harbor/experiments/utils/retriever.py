@@ -669,7 +669,7 @@ class CognitiveRetriever:
         memories from the top-N candidates instead of applying cognitive rerank
         and synergy selection.
 
-        This tests whether COGENT's retrieval pipeline is significantly better
+        This tests whether CODEM's retrieval pipeline is significantly better
         than random selection from a semantically relevant candidate set.
         """
         import random as _random_mod

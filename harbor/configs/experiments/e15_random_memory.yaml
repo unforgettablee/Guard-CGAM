@@ -1,6 +1,6 @@
 # E15: Random memory retrieval (sanity check)
-# Randomly sample 3 memories from the pool instead of using COGENT retrieval.
-# Answers: is ANY memory better than none? Does COGENT retrieval beat random?
+# Randomly sample 3 memories from the pool instead of using CODEM retrieval.
+# Answers: is ANY memory better than none? Does CODEM retrieval beat random?
 name: "e15_random_memory"
 description: "Sequential: random memory sampling baseline — no embedding/LLM retrieval"
 
@@ -26,7 +26,7 @@ derive_traditional_memory: true
 excluded_dimensions: []
 excluded_levels: []
 
-# TODO: Requires code support — use_random_retrieval skips the entire COGENT
+# TODO: Requires code support — use_random_retrieval skips the entire CODEM
 # retrieval pipeline (embedding + rerank + synergy) and randomly picks top_k
 # memories from the pool.
 use_random_retrieval: true

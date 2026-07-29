@@ -1,5 +1,5 @@
 name: e21_no_anchor_embedding
-description: Full COGENT pipeline with all features enabled — anchor signals excluded from semantic embedding (use_anchor_in_embedding=false) to reduce same-repo vocabulary bias
+description: Full CODEM pipeline with all features enabled — anchor signals excluded from semantic embedding (use_anchor_in_embedding=false) to reduce same-repo vocabulary bias
 tasks_dir: harbor-tasks/swebench-verified
 start_index: 0
 end_index: 500

@@ -1,5 +1,5 @@
 name: e26_no_anchor_highest_cog_top1
-description: Full COGENT pipeline — no anchor in embedding (same as e21) + higher cognitive rerank weight (alpha_cognitive=0.5) and stricter threshold (floor=0.5) to bias toward LLM structural matching over embedding similarity
+description: Full CODEM pipeline — no anchor in embedding (same as e21) + higher cognitive rerank weight (alpha_cognitive=0.5) and stricter threshold (floor=0.5) to bias toward LLM structural matching over embedding similarity
 tasks_dir: harbor-tasks/swebench-verified
 start_index: 0
 end_index: 500

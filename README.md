@@ -1,21 +1,21 @@
-# COGENT: Cognitive Dimension-Aware Memory for Code Agents
+# CODEM: Cognitive Dimension-Aware Experience Memory for Code Agents
 
-COGENT is a training-free experience-memory framework for software-engineering agents. It organizes completed debugging trajectories along two coordinates:
+CODEM is a training-free experience-memory framework for software-engineering agents. It organizes completed debugging trajectories along two coordinates:
 
 - **Cognitive dimension:** Causal, Contrastive, Strategic, and Environment
 - **Abstraction level:** Trajectory, Workflow, Summary, and Insight
 
 The same coordinates are retained during memory construction, query profiling, embedding retrieval, dimension-conditioned scoring, admission, and prompt injection. This makes the reasoning role of an experience explicit instead of storing each task as a single undifferentiated record.
 
-> **Status.** This repository contains the research implementation and sequential evaluation pipeline used in the COGENT study. The reported results are observations from one fixed 100-task SWE-bench Verified stream per condition; they should not be interpreted as leaderboard or statistically conclusive claims.
+> **Status.** This repository contains the research implementation and sequential evaluation pipeline used in the CODEM study. The reported results are observations from one fixed 100-task SWE-bench Verified stream per condition; they should not be interpreted as leaderboard or statistically conclusive claims.
 
 ## Overview
 
 <p align="center">
-  <img src="images/overreview.svg" alt="Comparison of flat experience reuse and COGENT" width="92%">
+  <img src="images/overreview.svg" alt="Comparison of flat experience reuse and CODEM" width="92%">
 </p>
 
-Conventional experience reuse commonly embeds a complete trajectory or a flat lesson and retrieves it with one similarity signal. COGENT instead:
+Conventional experience reuse commonly embeds a complete trajectory or a flat lesson and retrieves it with one similarity signal. CODEM instead:
 
 1. summarizes the verified execution trajectory;
 2. extracts supported memories into a cognitive-dimension-by-abstraction-level matrix;
@@ -24,14 +24,14 @@ Conventional experience reuse commonly embeds a complete trajectory or a flat le
 5. retrieves candidates through task and cognitive embedding channels;
 6. scores candidates with a rubric determined by their cognitive dimension;
 7. admits a bounded number of concrete memories; and
-8. attaches a matching Insight from the same source task and dimension.
+8. attaches all matching Insight entries from the same source task and cognitive dimension.
 
 At sequential round \(t\), only memories produced by rounds \(1,\ldots,t-1\) are accessible. The current task and future outcomes never enter the retrieval pool.
 
 ## Architecture
 
 <p align="center">
-  <img src="images/architecture.svg" alt="End-to-end COGENT architecture" width="100%">
+  <img src="images/architecture.svg" alt="End-to-end CODEM architecture" width="100%">
 </p>
 
 ### Cognitive memory matrix
@@ -63,7 +63,7 @@ Each stored entry contains its dimension, level, source task, cognitive abstract
 
 ### Cognitively conditioned retrieval
 
-For a query \(q\) and memory \(m_i\), COGENT computes:
+For a query \(q\) and memory \(m_i\), CODEM computes:
 
 \[
 s_i^{\mathrm{task}}=\cos(e(q),e_{\mathrm{key}}(m_i)), \qquad
@@ -77,7 +77,7 @@ s_i=\alpha_{\mathrm{dual}}s_i^{\mathrm{task}}
 + (1-\alpha_{\mathrm{dual}})s_i^{\mathrm{cog}}.
 \]
 
-The top \(N\) candidates are then scored in one batched LLM call. Causal, Contrastive, Strategic, and Environment memories use different applicability rubrics. The reported full-matrix operating point uses \(N=10\), admits at most \(K=1\) concrete memory, and does not apply a score threshold. If a concrete Trajectory, Workflow, or Summary entry is admitted, COGENT attaches at most one Insight from the same source task and cognitive dimension. Because \(K=1\), pairwise interaction selection is inactive in this operating point.
+The top \(N\) candidates are then scored in one batched LLM call. Causal, Contrastive, Strategic, and Environment memories use different applicability rubrics. The reported full-matrix operating point retrieves \(N=10\) candidates, admits at most \(K=1\) concrete memory, and uses the zero-floor top-one setting \((\tau_{\mathrm{floor}},\lambda_\tau)=(0,0)\). This setting retains the batch-dependent threshold computation but admits the highest-scoring candidate whenever its score is nonnegative. If a concrete Trajectory, Workflow, or Summary entry is admitted, CODEM attaches all available Insight entries indexed by the same source task and cognitive dimension. More than one Insight may therefore be attached when multiple matching entries exist. Because \(K=1\), pairwise interaction selection is inactive in this operating point.
 
 ## Preliminary Results
 
@@ -89,9 +89,9 @@ All methods below use the same fixed 100-task SWE-bench Verified sample, sorted 
 | Sequential MTL-style Memory | **77/100** | 70/100 |
 | ExpeL | 76/100 | 67/100 |
 | SWE-Exp | 75/100 | **75/100** |
-| **COGENT** | 76/100 | 72/100 |
+| **CODEM** | 76/100 | 72/100 |
 
-COGENT changes individual task outcomes even when the aggregate difference is small:
+CODEM changes individual task outcomes even when the aggregate difference is small:
 
 - **DeepSeek-V4-Pro:** 9 recoveries and 6 regressions relative to No Memory; two-sided exact McNemar \(p=.607\).
 - **GPT-5.6-Terra:** 7 recoveries and 7 regressions relative to No Memory; two-sided exact McNemar \(p=1.000\).
@@ -102,7 +102,7 @@ Selected DeepSeek-V4-Pro operating points further illustrate that memory represe
 
 | Configuration | Resolved | Tasks receiving memory |
 |---|---:|---:|
-| Full matrix, unthresholded | 76/100 | 99% |
+| Full matrix, zero-floor top-one | 76/100 | 99% |
 | Thresholded reference | 72/100 | 44% |
 | Passed-only memory | 71/100 | 35% |
 | Without reranking | 73/100 | 49% |
@@ -224,7 +224,7 @@ python harbor/run_tasks.py \
   --force-build
 ```
 
-### Thresholded COGENT reference
+### Thresholded CODEM reference
 
 ```bash
 python harbor/run_tasks.py \
@@ -248,7 +248,7 @@ python harbor/run_tasks.py \
 
 ### Reported full-matrix operating point
 
-The reported COGENT result uses the same full matrix and all-trajectory memory source as the thresholded reference, with the following retrieval settings:
+The reported CODEM result uses the same full matrix and all-trajectory memory source as the thresholded reference, with the following retrieval settings:
 
 ```yaml
 only_passed: false
@@ -295,7 +295,7 @@ Each run writes a `sequential_summary.json` beneath its configured `jobs_dir`. C
 python harbor/compare_ablation.py \
   --baseline path/to/no_memory/sequential_summary.json \
   --experiments \
-    path/to/cogent/sequential_summary.json \
+    path/to/CODEM/sequential_summary.json \
     path/to/mtl/sequential_summary.json \
   --output-dir comparisons/
 ```
@@ -318,13 +318,13 @@ Keep results and memory pools for different conditions separate. Reusing a pool 
 - Infrastructure failures remain in the fixed 100-task denominator and should be reported separately.
 - A repaired infrastructure failure must be rerun from the preceding memory checkpoint together with all later tasks.
 - Most reported conditions contain one stochastic execution of one task order. Small differences should therefore be interpreted cautiously.
-- The reported full COGENT pipeline uses approximately five memory-construction calls per completed trajectory and two retrieval-side calls per task after the first. This is training-free, but it is not cost-free.
+- The reported full CODEM pipeline uses approximately five memory-construction calls per completed trajectory and two retrieval-side calls per task after the first. This is training-free, but it is not cost-free.
 
 ## Citation
 
 The paper citation will be added after publication. Until then, please cite the repository URL and the project name:
 
-> COGENT: Cognitive Dimension-Aware Memory for Code Agents.
+> CODEM: Cognitive Dimension-Aware Experience Memory for Code Agents.
 
 ## Acknowledgments
 

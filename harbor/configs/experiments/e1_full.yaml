@@ -1,5 +1,5 @@
 name: e1_full_system
-description: Full COGENT pipeline with all features enabled --- only passed-task experiences (clean system)
+description: Full CODEM pipeline with all features enabled --- only passed-task experiences (clean system)
 tasks_dir: harbor-tasks/swebench-verified
 start_index: 0
 end_index: 500

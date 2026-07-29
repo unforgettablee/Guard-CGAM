@@ -685,7 +685,7 @@ class CognitiveRetriever:
         memories from the top-N candidates instead of applying cognitive rerank
         and synergy selection.
 
-        This tests whether COGENT's retrieval pipeline is significantly better
+        This tests whether CODEM's retrieval pipeline is significantly better
         than random selection from a semantically relevant candidate set.
         """
         import random as _random_mod
@@ -948,8 +948,9 @@ where indices are 0-based candidate numbers."""
         - High-quality batch (tight, high scores)  -> higher threshold
         - Low-quality batch (wide spread, low scores) -> floor acts as safety net
 
-        Falls back to absolute floor when fewer than 3 candidates have non-zero
-        scores (insufficient data for meaningful statistics).
+        Uses the absolute floor when no positive score is available. When one
+        or two positive scores are available, the threshold is the larger of
+        the fixed floor and the minimum positive score.
         """
         scores = [c.get("combined_score", 0) for c in candidates
                   if c.get("combined_score", 0) > 0]

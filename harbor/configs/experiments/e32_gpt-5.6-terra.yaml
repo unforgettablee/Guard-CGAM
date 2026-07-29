@@ -1,5 +1,5 @@
 name: e32_gpt-5.6-terra
-description: Full COGENT pipeline with all features enabled — all experiences including failed tasks (only_passed=false)
+description: Full CODEM pipeline using zero-floor top-one admission and memories from both successful and failed trajectories
 tasks_dir: harbor-tasks/swebench-verified
 start_index: 0
 end_index: 500
