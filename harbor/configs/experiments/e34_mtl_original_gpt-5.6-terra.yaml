@@ -1,0 +1,40 @@
+name: e34_mtl_original_gpt-5.6-terra
+description: 'Sequential: MTL-original approach — 3-level abstraction, no cognitive
+  dimensions, no LLM rerank'
+tasks_dir: harbor-tasks/swebench-verified
+start_index: 0
+end_index: 500
+num_tasks: 100
+random_seed: 42
+agent: mini-swe-agent
+model: openai/gpt-5.6-terra
+extract_model: gpt-5.6-terra
+llm:
+  api_key: ''
+  base_url: https://api.mytokk.com/v1
+use_memory: true
+pool_dir: memories/sequential-pool-e34
+jobs_dir: jobs/sequential/e34_mtl_original_gpt-5.6-terra
+only_passed: false
+derive_traditional_memory: true
+excluded_dimensions: []
+excluded_levels: []
+agent_kwargs:
+  step_limit: 150
+retrieval_config:
+  features:
+    use_cognitive_rerank: false
+    use_llm_synergy: false
+    use_synergy_selection: false
+    retrieval_source: traditional
+  weights:
+    alpha_dual_task: 1.0
+    alpha_semantic: 1.0
+    alpha_cognitive: 0.0
+  retrieval:
+    top_n_candidates: 1
+    top_k: 1
+    min_memories: 0
+  threshold:
+    score_threshold_floor: 0.0
+    score_threshold_std: 0.0

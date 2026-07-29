@@ -91,7 +91,7 @@ def _call_llm(system_prompt: str, user_content: str, max_retries: int = 2) -> di
             )})
         try:
             response = _get_deepseek_client().chat.completions.create(
-                model=os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
+                model=os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash"),
                 messages=messages,
                 timeout=300.0,
             )
@@ -219,6 +219,34 @@ def _extract_level(level: str, prompt: str, summary: dict,
 # Phase 3: Cognitive Abstract & Embedding (unchanged from v1)
 # ---------------------------------------------------------------------------
 
+def _safe_join(items) -> str:
+    """Safely join a list that may contain strings or dicts.
+
+    LLMs sometimes return structured dicts in list fields
+    (e.g. [{"move": "...", "rationale": "..."}] instead of ["..."]).
+    This helper extracts string values regardless of the item type.
+    """
+    if not items:
+        return ""
+    result = []
+    for item in items:
+        if isinstance(item, str):
+            result.append(item)
+        elif isinstance(item, dict):
+            # Try common dict keys for different field types
+            for key in ("move", "name", "description", "step", "rule",
+                        "command", "text", "value", "pattern"):
+                if key in item and item[key]:
+                    result.append(str(item[key]))
+                    break
+            else:
+                # Fallback: join all dict values
+                result.append(" ".join(str(v) for v in item.values() if v))
+        else:
+            result.append(str(item))
+    return " ".join(result)
+
+
 def _build_cognitive_abstract(level: str, dimension: str, data: dict) -> str:
     """Extract the cognitive abstract from each cell's output (for retrieval embedding).
 
@@ -238,12 +266,12 @@ def _build_cognitive_abstract(level: str, dimension: str, data: dict) -> str:
         if dimension == "causal":
             return data.get("causal_graph_summary", "")
         if dimension == "contrastive":
-            return " ".join(data.get("workflow_decision_rules", []))
+            return _safe_join(data.get("workflow_decision_rules", []))
         if dimension == "strategic":
             return (data.get("workflow_rationale", "") + " " +
-                    " ".join(data.get("ordering_constraints", [])))
+                    _safe_join(data.get("ordering_constraints", [])))
         if dimension == "environment":
-            return " ".join(data.get("repo_adaptation_rules", []))
+            return _safe_join(data.get("repo_adaptation_rules", []))
 
     if level == "summary":
         if dimension == "causal":
@@ -252,10 +280,10 @@ def _build_cognitive_abstract(level: str, dimension: str, data: dict) -> str:
             return data.get("success_failure_boundary", "")
         if dimension == "strategic":
             return (data.get("meta_strategy", "") + " " +
-                    " ".join(data.get("cognitive_moves", [])))
+                    _safe_join(data.get("cognitive_moves", [])))
         if dimension == "environment":
             profile = data.get("repo_profile", {})
-            return str(profile) + " " + " ".join(data.get("footguns", []))
+            return str(profile) + " " + _safe_join(data.get("footguns", []))
 
     if level == "insight":
         if dimension == "causal":
@@ -266,7 +294,7 @@ def _build_cognitive_abstract(level: str, dimension: str, data: dict) -> str:
         if dimension == "strategic":
             return data.get("methodology_name", "") + " " + data.get("core_idea", "")
         if dimension == "environment":
-            return (" ".join(data.get("tool_agnostic_advice", [])) + " " +
+            return (_safe_join(data.get("tool_agnostic_advice", [])) + " " +
                     data.get("language_transfer", ""))
 
     return ""

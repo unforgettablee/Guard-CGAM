@@ -7,8 +7,8 @@ end_index: 500
 num_tasks: 100
 random_seed: 42
 agent: mini-swe-agent
-model: deepseek/deepseek-chat
-extract_model: deepseek-chat
+model: deepseek/deepseek-v4-pro
+extract_model: deepseek-v4-flash
 llm:
   api_key: ''
   base_url: https://api.deepseek.com
@@ -32,7 +32,7 @@ retrieval_config:
     alpha_semantic: 1.0
     alpha_cognitive: 0.0
   retrieval:
-    top_n_candidates: 10
+    top_n_candidates: 1
     top_k: 1
     min_memories: 0
   threshold:

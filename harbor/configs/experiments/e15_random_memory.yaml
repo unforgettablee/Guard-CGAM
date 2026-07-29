@@ -11,8 +11,8 @@ num_tasks: 100
 random_seed: 42
 
 agent: "mini-swe-agent"
-model: "deepseek/deepseek-chat"
-extract_model: deepseek-chat
+model: "deepseek/deepseek-v4-pro"
+extract_model: deepseek-v4-flash
 
 llm:
   api_key: ""

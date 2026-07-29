@@ -852,7 +852,7 @@ where indices are 0-based candidate numbers."""
         try:
             client = _get_deepseek_client()
             response = client.chat.completions.create(
-                model=os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
+                model=os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash"),
                 messages=[
                     {"role": "system", "content": "You are a memory relevance judge. Output only the requested JSON."},
                     {"role": "user", "content": prompt},

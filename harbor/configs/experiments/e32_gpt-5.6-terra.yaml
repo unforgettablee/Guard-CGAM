@@ -1,0 +1,39 @@
+name: e32_gpt-5.6-terra
+description: Full COGENT pipeline with all features enabled — all experiences including failed tasks (only_passed=false)
+tasks_dir: harbor-tasks/swebench-verified
+start_index: 0
+end_index: 500
+num_tasks: 100
+random_seed: 42
+agent: mini-swe-agent
+model: openai/e32_gpt-5.6-terra
+extract_model: e32_gpt-5.6-terra
+llm:
+  api_key: ''
+  base_url: https://api.mytokk.com/v1
+use_memory: true
+pool_dir: memories/sequential-pool-e32
+jobs_dir: jobs/sequential/e32_gpt-5.6-terra
+only_passed: false
+derive_traditional_memory: true
+excluded_dimensions: []
+excluded_levels: []
+agent_kwargs:
+  step_limit: 150
+retrieval_config:
+  features:
+    use_cognitive_rerank: true
+    use_llm_synergy: false
+    use_synergy_selection: false
+    retrieval_source: cognitive
+  weights:
+    alpha_dual_task: 0.7
+    alpha_semantic: 0.5
+    alpha_cognitive: 0.5
+  retrieval:
+    top_n_candidates: 10
+    top_k: 1
+    min_memories: 0
+  threshold:
+    score_threshold_floor: 0
+    score_threshold_std: 0

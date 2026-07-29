@@ -7,7 +7,7 @@ num_tasks: 100
 random_seed: 42
 agent: mini-swe-agent
 model: anthropic/claude-opus-4-5
-extract_model: deepseek-chat
+extract_model: deepseek-v4-flash
 llm:
   api_key: ''
   base_url: https://api.anthropic.com

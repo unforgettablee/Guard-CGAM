@@ -7,7 +7,7 @@ num_tasks: 100
 random_seed: 42
 agent: mini-swe-agent
 model: openai/gpt-4o
-extract_model: deepseek-chat
+extract_model: deepseek-v4-flash
 llm:
   api_key: ''
   base_url: https://api.openai.com/v1

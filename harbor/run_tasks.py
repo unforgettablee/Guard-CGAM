@@ -259,6 +259,7 @@ def _extract_memories_for_task(
     if api_key:
         env["API_KEY"] = api_key
         env["DEEPSEEK_API_KEY"] = api_key
+        env["OPENAI_API_KEY"] = api_key
     base_url = os.environ.get("BASE_URL", "")
     # Fallback: use pipeline config's llm section for base_url
     if not base_url and pipeline_config:
@@ -1009,6 +1010,56 @@ def _restore_instruction(task_dir: Path, original: str | None):
         instruction_path.write_text(original, encoding="utf-8")
 
 
+def _safe_rmtree(path: Path) -> bool:
+    """Remove a directory tree, tolerating root-owned files from Docker.
+
+    Docker containers bind-mount host directories and create files owned by
+    root (uid 0) inside them.  ``shutil.rmtree`` fails with PermissionError
+    when the host user tries to delete those files.  This wrapper falls back
+    to ``rm -rf`` via ``subprocess`` so the filesystem-level permission
+    model (which allows the owner of the *parent directory* to delete any
+    entry) can be exercised through a subprocess that happens to share our
+    uid.
+    """
+    if not path.exists():
+        return True
+    try:
+        shutil.rmtree(str(path))
+        return True
+    except PermissionError:
+        pass
+    # Fall back to rm -rf (works when we own the parent directory even if
+    # individual files inside are owned by root).
+    try:
+        subprocess.run(["rm", "-rf", str(path)], check=True, timeout=60)
+        return True
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        print(f"  WARNING: _safe_rmtree failed for {path}: {exc}")
+        return False
+
+
+def _safe_move(src: Path, dst: Path) -> bool:
+    """Move *src* to *dst*, tolerating root-owned files.
+
+    On success *src* is gone and *dst* exists.  On failure *src* is left
+    untouched and the caller should fall back to in-place referencing.
+    """
+    try:
+        shutil.move(str(src), str(dst))
+        return True
+    except PermissionError:
+        pass
+    # os.rename failed because of root-owned files; try copy + rm
+    try:
+        _safe_rmtree(dst)
+        shutil.copytree(str(src), str(dst), symlinks=True, dirs_exist_ok=True)
+        _safe_rmtree(src)
+        return True
+    except (OSError, shutil.Error) as exc:
+        print(f"  WARNING: _safe_move failed for {src.name}: {exc}")
+        return False
+
+
 def _run_sequential_pipeline(
     selected: list[str],
     tasks_dir: str,
@@ -1223,6 +1274,12 @@ def _run_sequential_pipeline(
         # Harbor may reuse run_job_dir as its own timestamp dir when the
         # second-precision timestamps collide.  Therefore we look in BOTH
         # harbor_job_dir (newly created) AND run_job_dir (possibly reused).
+        #
+        # NOTE: Docker containers create files owned by root inside mounted host
+        # directories.  shutil.move / shutil.rmtree will fail with PermissionError
+        # on those files when run as the host user.  We defensively wrap every
+        # destructive operation so a single root-owned file does not crash the
+        # entire pipeline.
         trial_dir = None
         search_dirs = [run_job_dir]
         if harbor_job_dir and harbor_job_dir.resolve() != run_job_dir.resolve():
@@ -1233,20 +1290,23 @@ def _run_sequential_pipeline(
             if found:
                 if search_dir.resolve() != run_job_dir.resolve():
                     dest = run_job_dir / found.name
-                    # If destination already exists (from a previous re-run),
-                    # remove it first.
                     if dest.exists():
-                        shutil.rmtree(str(dest), ignore_errors=True)
-                    shutil.move(str(found), str(dest))
-                    trial_dir = dest
+                        _safe_rmtree(dest)
+                    if _safe_move(found, dest):
+                        trial_dir = dest
+                    else:
+                        # Fall back to referencing the trial in-place
+                        print(f"  WARNING: Cannot move {found.name} to run_job_dir "
+                              f"(likely root-owned files from Docker). "
+                              f"Referencing in-place instead.")
+                        trial_dir = found
                 else:
-                    # Trial is already in run_job_dir (harbor reused our dir)
                     trial_dir = found
                 break
 
         # Clean up harbor's timestamp dir (only if it's a separate dir)
         if harbor_job_dir and harbor_job_dir.resolve() != run_job_dir.resolve():
-            shutil.rmtree(str(harbor_job_dir), ignore_errors=True)
+            _safe_rmtree(harbor_job_dir)
 
         # ---- Step 2: Extract memories (memory pipelines only) ----
         extracted = False

@@ -1,341 +1,331 @@
-# Memory Mechanism for Code Agent
+# COGENT: Cognitive Dimension-Aware Memory for Code Agents
 
-[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
-[![Windows](https://img.shields.io/badge/platform-windows%20%7C%20linux-lightgrey.svg)]()
+COGENT is a training-free experience-memory framework for software-engineering agents. It organizes completed debugging trajectories along two coordinates:
 
-**基于认知维度记忆的代码代理增强框架。** 从已解决的任务中提取结构化经验记忆，通过双通道嵌入检索 + LLM 认知重排 + Synergy 协同选择，将最相关的经验注入代码代理，在 SWE-bench Verified 上实现 **+20 个百分点**的通过率提升（56% → 76%）。
+- **Cognitive dimension:** Causal, Contrastive, Strategic, and Environment
+- **Abstraction level:** Trajectory, Workflow, Summary, and Insight
 
----
+The same coordinates are retained during memory construction, query profiling, embedding retrieval, dimension-conditioned scoring, admission, and prompt injection. This makes the reasoning role of an experience explicit instead of storing each task as a single undifferentiated record.
 
-## 核心亮点
+> **Status.** This repository contains the research implementation and sequential evaluation pipeline used in the COGENT study. The reported results are observations from one fixed 100-task SWE-bench Verified stream per condition; they should not be interpreted as leaderboard or statistically conclusive claims.
 
-- **4×4 认知维度记忆矩阵**：当前实现采用 4 种认知维度（因果/对比/策略/环境，代码中对应 causal / contrastive / strategic / environment）× 4 级抽象层次（轨迹/工作流/总结/洞察），精准捕捉修复经验
-- **双通道嵌入检索**：任务级 Embedding（语义匹配）+ 认知级 Embedding（维度感知重排），alpha 权重调节
-- **LLM 认知重排 & Synergy 检测**：检索后由 LLM 对候选记忆重排序，并通过协同得分选择互补的多维度记忆组合
-- **三段式混合文本表示**：问题锚点 + 修复方案 + 底层结果，解决语义空间不匹配和记忆过度抽象问题
-- **增量记忆池（Sequential Pipeline）**：逐任务串行执行，每轮积累的记忆即时用于后续任务，模拟真实持续学习场景
-- **动态阈值评分**：基于记忆库分数分布的动态阈值，自适应过滤低质量记忆
+## Overview
 
----
+<p align="center">
+  <img src="images/overreview.svg" alt="Comparison of flat experience reuse and COGENT" width="92%">
+</p>
 
-## 实验结果
+Conventional experience reuse commonly embeds a complete trajectory or a flat lesson and retrieves it with one similarity signal. COGENT instead:
 
-在 SWE-bench Verified Django 子集（100 个任务）上，使用 DeepSeek-V4-Flash 模型：
+1. summarizes the verified execution trajectory;
+2. extracts supported memories into a cognitive-dimension-by-abstraction-level matrix;
+3. stores separate task-key and cognitive embeddings;
+4. profiles a new issue in the same cognitive vocabulary;
+5. retrieves candidates through task and cognitive embedding channels;
+6. scores candidates with a rubric determined by their cognitive dimension;
+7. admits a bounded number of concrete memories; and
+8. attaches a matching Insight from the same source task and dimension.
 
-| 指标 | Baseline（无记忆） | MTL（记忆增强） | 变化 |
-|------|---------------------|-------------------|------|
-| 通过率 | 56.0% | 76.0% | **+20.0 pp** |
-| 通过任务数 | 56 / 100 | 76 / 100 | +20 |
-| 改进任务（失败→通过） | — | 22 | — |
-| 回归任务（通过→失败） | — | 2 | — |
+At sequential round \(t\), only memories produced by rounds \(1,\ldots,t-1\) are accessible. The current task and future outcomes never enter the retrieval pool.
 
-> 实验设计：前 100 个任务提取记忆建立经验库，后 100 个任务加载经验库进行评估。
+## Architecture
 
----
+<p align="center">
+  <img src="images/architecture.svg" alt="End-to-end COGENT architecture" width="100%">
+</p>
 
-## 环境要求
+### Cognitive memory matrix
 
-- Python 3.12+
-- Docker（harbor 沙箱执行环境）
-- DeepSeek API Key
-- Harbor >= 0.1.18
-- 支持 Windows / Linux
+| Dimension | Reasoning function |
+|---|---|
+| **Causal** | Connects an observed failure, its mechanism, and the effect of a repair |
+| **Contrastive** | Records successful and rejected alternatives and their applicability boundary |
+| **Strategic** | Captures exploration order, decision criteria, and repair procedure |
+| **Environment** | Preserves repository structure, tool behavior, configuration constraints, and project conventions |
 
-## 快速开始
+| Level | Intended granularity |
+|---|---|
+| **Trajectory** | Concrete evidence tied to the original execution |
+| **Workflow** | Reusable diagnostic or repair procedure |
+| **Summary** | Condensed task-level knowledge |
+| **Insight** | More transferable principle derived from the task |
+
+The cross product yields 16 possible cells. A trajectory is not required to populate every cell; unsupported cells remain empty.
+
+### Memory construction
+
+Construction uses five memory-side LLM calls for each admitted trajectory:
+
+1. one structured trajectory summary; and
+2. one extraction call for each of the four abstraction levels.
+
+Each stored entry contains its dimension, level, source task, cognitive abstract, and concrete anchors such as paths, functions, commands, or error signatures. Successful and failed trajectories can both contribute memory.
+
+### Cognitively conditioned retrieval
+
+For a query \(q\) and memory \(m_i\), COGENT computes:
+
+\[
+s_i^{\mathrm{task}}=\cos(e(q),e_{\mathrm{key}}(m_i)), \qquad
+s_i^{\mathrm{cog}}=\cos(e(z(q)),e_{\mathrm{cog}}(m_i)).
+\]
+
+The two channels are fused for candidate generation:
+
+\[
+s_i=\alpha_{\mathrm{dual}}s_i^{\mathrm{task}}
++ (1-\alpha_{\mathrm{dual}})s_i^{\mathrm{cog}}.
+\]
+
+The top \(N\) candidates are then scored in one batched LLM call. Causal, Contrastive, Strategic, and Environment memories use different applicability rubrics. The reported full-matrix operating point uses \(N=10\), admits at most \(K=1\) concrete memory, and does not apply a score threshold. If a concrete Trajectory, Workflow, or Summary entry is admitted, COGENT attaches at most one Insight from the same source task and cognitive dimension. Because \(K=1\), pairwise interaction selection is inactive in this operating point.
+
+## Preliminary Results
+
+All methods below use the same fixed 100-task SWE-bench Verified sample, sorted task order, seed 42, mini-SWE-agent scaffold, and 150-step limit. DeepSeek-V4-Pro is the primary task-execution backbone. GPT-5.6-Terra is an additional cross-backbone evaluation. Memory construction and retrieval use DeepSeek-V4-Flash in the DeepSeek experiments and the corresponding Terra model in the Terra experiments.
+
+| Method | DeepSeek-V4-Pro | GPT-5.6-Terra |
+|---|---:|---:|
+| No Memory | 73/100 | 72/100 |
+| Sequential MTL-style Memory | **77/100** | 70/100 |
+| ExpeL | 76/100 | 67/100 |
+| SWE-Exp | 75/100 | **75/100** |
+| **COGENT** | 76/100 | 72/100 |
+
+COGENT changes individual task outcomes even when the aggregate difference is small:
+
+- **DeepSeek-V4-Pro:** 9 recoveries and 6 regressions relative to No Memory; two-sided exact McNemar \(p=.607\).
+- **GPT-5.6-Terra:** 7 recoveries and 7 regressions relative to No Memory; two-sided exact McNemar \(p=1.000\).
+
+These paired results do not establish a statistically reliable directional improvement. They show that retrieved experience can both recover baseline failures and induce negative transfer. Repeated runs, additional task orders, and held-out configuration selection are needed for stronger claims.
+
+Selected DeepSeek-V4-Pro operating points further illustrate that memory representation and admission jointly affect behavior:
+
+| Configuration | Resolved | Tasks receiving memory |
+|---|---:|---:|
+| Full matrix, unthresholded | 76/100 | 99% |
+| Thresholded reference | 72/100 | 44% |
+| Passed-only memory | 71/100 | 35% |
+| Without reranking | 73/100 | 49% |
+| Without matched Insight | 69/100 | 36% |
+| Without Causal | 76/100 | 55% |
+| Without Contrastive | 75/100 | 41% |
+
+Conditional performance on memory-injected tasks is selection-biased and is therefore treated as descriptive, not as the causal effect of memory.
+
+## Repository Layout
+
+```text
+.
+├── harbor/
+│   ├── adapters/swebench/          # SWE-bench task conversion
+│   ├── configs/experiments/        # Sequential experiment YAML files
+│   ├── experiments/                # Memory extraction and retrieval logic
+│   ├── compare_ablation.py         # Aligned task-level comparison
+│   ├── pull_images.py              # Container-image preparation
+│   └── run_tasks.py                # Sequential experiment runner
+├── images/                         # README and paper figures
+├── mini-swe-agent-main/            # Agent scaffold
+├── scripts/                        # Environment setup helpers
+└── src/mtl/                        # Memory representation and CLI package
+```
+
+## Requirements
+
+- Linux, or Windows with WSL2
+- Docker Engine or Docker Desktop with WSL integration
+- Python 3.12
+- Git
+- [`uv`](https://docs.astral.sh/uv/)
+- Access to an OpenAI-compatible model endpoint
+
+SWE-bench containers assume an x86 Linux environment. Other host architectures may require compatible images.
+
+## Installation
 
 ```bash
-# 克隆仓库
-git clone https://github.com/unforgettablee/memory-mechanism-for-code-agent.git
-cd memory-mechanism-for-code-agent
+git clone https://github.com/unforgettablee/Cognitive-Dimension-Aware-Memory.git
+cd Cognitive-Dimension-Aware-Memory
 
-# 创建虚拟环境并安装
+curl -LsSf https://astral.sh/uv/install.sh | sh
 uv venv --python 3.12
-# Linux/macOS
 source .venv/bin/activate
-# Windows
-.venv\Scripts\activate
 
 uv pip install -e ".[harbor]"
-
-# 设置 API 密钥
-# Linux/macOS: export DEEPSEEK_API_KEY="sk-xxx"
-# Windows: set DEEPSEEK_API_KEY=sk-xxx
-
-# 下载任务
-python -m harbor.cli.main tasks download --benchmark swebench-verified --output harbor-tasks/swebench-verified
-
-# 验证安装
-mtl --help
+uv pip install -e mini-swe-agent-main
 ```
 
-## 工作流程
-
-```
-[1] 运行任务 → 生成轨迹（trajectory + workflow）
-[2] 提取记忆 → 4×4 认知维度矩阵 + 具体锚点（函数级定位）
-[3] 建立索引 → 三段式混合 Embedding（锚点 + 方案 + 结果）+ 双通道存储
-[4] 检索记忆 → 语义检索 → 动态阈值过滤 → LLM 认知重排 → Synergy 协同选择
-[5] 注入代理 → Top-K 多维度记忆注入 prompt
-```
-
-### 记忆认知维度
-
-| 维度 | 说明 | 抽象层次 |
-|------|------|----------|
-| 因果推理 (Causal) | 错误因果链、根因诊断、修复机理 | 4 级抽象 |
-| 对比学习 (Contrastive) | 反模式、失败模式、成功/失败边界 | 4 级抽象 |
-| 策略方法 (Strategic) | 决策策略、工作流模式、错误恢复策略 | 4 级抽象 |
-| 环境知识 (Environment) | 仓库结构、工具链特性、项目特定陷阱 | 4 级抽象 |
-
-> 注：本仓库当前实现使用的是“因果/对比/策略/环境”这套维度命名；在代码与实验配置中，它们分别对应 causal / contrastive / strategic / environment。
-
-每条记忆包含具体代码锚点（`file:line`），指向问题所在的精确函数和方法，避免经验过于抽象无法落地。
-
----
-
-## CLI 参考
-
-### `mtl extract` — 从轨迹中提取记忆
+Confirm that Docker is available before preparing the benchmark:
 
 ```bash
-mtl extract \
-  --jobs-dir jobs/baseline \
-  --memory-dir memories/swebench-verified \
-  --start 0 --limit 100 \
-  --only-passed
+docker version
+docker run --rm hello-world
 ```
 
-| 参数 | 默认值 | 说明 |
-|------|--------|------|
-| `-j, --jobs-dir` | *(必填)* | Harbor 任务输出目录 |
-| `-m, --memory-dir` | `memories/swebench-verified` | 记忆输出目录 |
-| `-s, --start` | `0` | 起始任务索引 |
-| `-l, --limit` | `100` | 最大处理数量 |
-| `--only-passed` | *(关闭)* | 仅提取通过任务的经验 |
+On WSL2, enable Docker Desktop's WSL integration or configure Docker Engine inside the distribution. If Docker requires root, add the current user to the `docker` group and start a new shell before continuing.
 
-### `mtl retrieve` — 查询记忆库
+## Prepare SWE-bench Verified
+
+Generate the Harbor task directories:
 
 ```bash
-mtl retrieve -m memories/swebench-verified -q "修复 Django 模型导入错误" -k 3
-echo "修复 KeyError..." | mtl retrieve -m memories/swebench-verified --json
+python harbor/adapters/swebench/run_adapter.py \
+  --all \
+  --limit 500 \
+  --task-dir harbor-tasks/swebench-verified \
+  --overwrite
 ```
 
-| 参数 | 默认值 | 说明 |
-|------|--------|------|
-| `-m, --memory-dir` | `memories/swebench-verified` | 记忆库路径 |
-| `-q, --query` | *(stdin)* | 查询文本 |
-| `-k, --top-k` | `3` | 返回记忆数 |
-| `--json` | *(关闭)* | JSON 格式输出 |
-
-### `mtl run` — 批量运行任务
+Copy the mini-SWE-agent template into the generated tasks and pull the required images:
 
 ```bash
-mtl run -s 100 -e 150 -n 4 --memory-path memories/swebench-verified
+bash scripts/setup_mini_swe_agent.sh setup
+python harbor/pull_images.py
 ```
 
-| 参数 | 默认值 | 说明 |
-|------|--------|------|
-| `-p, --tasks-dir` | `harbor-tasks/swebench-verified` | 任务定义目录 |
-| `-s, --start` | `0` | 起始索引 |
-| `-e, --end` | *(全部)* | 结束索引（不包含） |
-| `-a, --agent` | `mini-swe-agent` | 代理名称 |
-| `-m, --model` | `deepseek/deepseek-chat` | 模型名称 |
-| `--memory-path` | *(无)* | 启用记忆检索 |
-| `-n, --concurrent` | `2` | 并行数 |
+The first setup can take substantial time and disk space because it downloads repositories and builds or pulls task containers.
 
-### `mtl experiment` — 批量实验流水线
+## Configure Model Access
+
+Set model credentials in the shell or a local untracked environment file:
 
 ```bash
-mtl experiment -c harbor/configs/experiments/e1_full.yaml --dry-run
-mtl experiment --name my-exp --source-start 0 --source-end 51 --target-start 100 --target-end 200
+export API_KEY="<your-api-key>"
+export BASE_URL="<openai-compatible-base-url>"
+export MODEL="<task-execution-model>"
+export EXTRACT_MODEL="<memory-construction-model>"
 ```
 
-| 参数 | 默认值 | 说明 |
-|------|--------|------|
-| `-c, --config` | *(无)* | YAML 配置文件 |
-| `--name` | `mtl-experiment` | 实验名称 |
-| `--source-start` | `0` | 源任务起始索引 |
-| `--source-end` | `100` | 源任务结束索引 |
-| `--target-start` | `100` | 目标任务起始索引 |
-| `--target-end` | `200` | 目标任务结束索引 |
-| `--memory-dir` | `memories/swebench-verified` | 记忆目录 |
-| `--only-passed` | *(开启)* | 仅使用通过任务记忆 |
-| `-n, --concurrent` | `2` | 并行数 |
-| `--rerank/--no-rerank` | `--rerank` | LLM 重排序开关 |
-| `--synergy/--no-synergy` | `--synergy` | Synergy 选择开关 |
+`MODEL` controls the code agent. `EXTRACT_MODEL` controls trajectory summarization, matrix extraction, query profiling, and candidate scoring. Model identifiers must match the selected provider.
 
-### `mtl sequential` — 顺序实验流水线（增量记忆池）
+> **Security:** never commit API keys, access tokens, or provider credentials. The repository and documentation should contain placeholders only.
+
+## Run Experiments
+
+The sequential runner accepts either a configuration name from `harbor/configs/experiments/` or a YAML path.
+
+### Validate a configuration
 
 ```bash
-# 使用配置文件
-mtl sequential -c harbor/configs/experiments/e31_seq_full.yaml
-
-# 使用命令行参数
-mtl sequential --start 0 --end 500 --pool-dir memories/sequential-pool --jobs-dir jobs/sequential
-
-# 试运行预览
-mtl sequential -c harbor/configs/experiments/e33_seq_no_memory.yaml --dry-run
-
-# 从中断处恢复
-mtl sequential -c harbor/configs/experiments/e31_seq_full.yaml --resume-from 150
+python harbor/run_tasks.py \
+  --pipeline e2_full_all_experiences \
+  --start 0 \
+  --end 100 \
+  --dry-run
 ```
 
-逐任务串行执行：第 1 轮（任务 0，无记忆）→ 提取 → 第 2 轮（任务 1，参考任务 0 的记忆）→ 提取 → ... → 第 N 轮（任务 N，参考前 N-1 个任务的记忆）。
-
-| 参数 | 默认值 | 说明 |
-|------|--------|------|
-| `-c, --config` | *(无)* | YAML 配置文件 |
-| `--name` | `sequential-experiment` | 实验名称 |
-| `-p, --tasks-dir` | `harbor-tasks/swebench-verified` | 任务定义目录 |
-| `-s, --start` | `0` | 起始索引 |
-| `-e, --end` | `500` | 结束索引（不包含） |
-| `-a, --agent` | `mini-swe-agent` | 代理名称 |
-| `-m, --model` | `deepseek/deepseek-chat` | 代理模型 |
-| `--jobs-dir` | `jobs/sequential` | 任务输出目录 |
-| `--pool-dir` | `memories/sequential-pool` | 增量记忆池目录 |
-| `--only-passed` | *(开启)* | 仅提取通过任务 |
-| `--resume-from` | `0` | 从第 N 轮恢复 |
-| `--rerank/--no-rerank` | `--rerank` | LLM 重排序开关 |
-| `--synergy/--no-synergy` | `--synergy` | Synergy 选择开关 |
-| `--alpha-dual` | `0.70` | 任务 vs 认知权重 |
-| `--top-k` | `3` | 每次检索记忆数 |
-| `--api-key` | *(环境变量)* | LLM API Key |
-| `--api-base` | *(环境变量)* | LLM API Base URL |
-| `--llm-model` | *(环境变量)* | LLM 模型名称 |
-
-### `mtl info` — 记忆库统计
+### No-memory baseline
 
 ```bash
-mtl info -m memories/swebench-verified
-mtl info -m memories/swebench-verified --json
+python harbor/run_tasks.py \
+  --pipeline e7_no_memory \
+  --start 0 \
+  --end 500 \
+  --ak step_limit=150 \
+  --force-build
 ```
 
----
+### Thresholded COGENT reference
 
-## 实验配置
+```bash
+python harbor/run_tasks.py \
+  --pipeline e2_full_all_experiences \
+  --start 0 \
+  --end 500 \
+  --ak step_limit=150 \
+  --force-build
+```
 
-预置消融实验配置文件位于 `harbor/configs/experiments/`：
+### Sequential MTL-style baseline
 
-**批量实验**（源任务提取 → 目标任务评估）：
+```bash
+python harbor/run_tasks.py \
+  --pipeline e6_mtl_original \
+  --start 0 \
+  --end 500 \
+  --ak step_limit=150 \
+  --force-build
+```
 
-| 配置 | 说明 | 关键差异 |
-|------|------|----------|
-| `e1_full.yaml` | 完整系统 | 所有功能开启 |
-| `e2_no_rerank.yaml` | 无 LLM 重排序 | `use_cognitive_rerank: false` |
-| `e3_no_synergy.yaml` | 无 Synergy | `use_llm_synergy: false` |
-| `e23_pure_embedding.yaml` | 纯 Embedding Top-K | 无 LLM，单通道 |
-| `e24_no_memory.yaml` | 无记忆基线 | 记忆禁用 |
+### Reported full-matrix operating point
 
-**顺序实验**（增量池，逐任务）：
-
-| 配置 | 说明 | 关键差异 |
-|------|------|----------|
-| `e31_seq_full.yaml` | 完整系统（顺序） | 所有功能开启，递增池 |
-| `e32_seq_embedding.yaml` | 纯 Embedding（顺序） | 无 LLM，单通道 |
-| `e33_seq_no_memory.yaml` | **无记忆基线** | 记忆禁用，独立运行 |
-| `e34_seq_mtl_original.yaml` | 原始方案 | 三级抽象，无维度重排 |
-
-自定义配置：
+The reported COGENT result uses the same full matrix and all-trajectory memory source as the thresholded reference, with the following retrieval settings:
 
 ```yaml
-# my_experiment.yaml
-name: "my-experiment"
-description: "自定义实验"
-
-tasks_dir: "harbor-tasks/swebench-verified"
-source_start: 0
-source_end: 51
-target_start: 100
-target_end: 200
-
-agent: "mini-swe-agent"
-model: "deepseek/deepseek-chat"
-
-jobs_dir: "jobs/my-exp"
-memory_dir: "memories/swebench-verified"
-only_passed: true
-concurrent: 4
+only_passed: false
+excluded_dimensions: []
+excluded_levels: []
 
 retrieval_config:
   features:
     use_cognitive_rerank: true
-    use_llm_synergy: true
+    use_llm_synergy: false
+    use_synergy_selection: false
+    retrieval_source: cognitive
   weights:
-    alpha_dual_task: 0.70
+    alpha_dual_task: 0.7
+    alpha_semantic: 0.5
+    alpha_cognitive: 0.5
   retrieval:
-    top_n_candidates: 20
-    top_k: 3
-    min_memories: 1
+    top_n_candidates: 10
+    top_k: 1
+    min_memories: 0
   threshold:
-    score_threshold_floor: 0.45
-    score_threshold_std: 0.5
+    score_threshold_floor: 0.0
+    score_threshold_std: 0.0
 ```
 
----
+Use a distinct `pool_dir` and `jobs_dir` for every condition. All sequential memory runs must begin with an empty pool.
 
-## Docker
+## Interrupted Runs and Checkpoint Recovery
+
+Do not restart an interrupted stateful experiment from an arbitrary task while retaining a pool produced by a different history. To preserve the sequential protocol:
+
+1. restore the memory-pool checkpoint saved immediately before the interrupted task;
+2. remove any incomplete outcome for that task;
+3. rerun the interrupted task; and
+4. rerun every later task so that subsequent memories derive from the corrected trajectory.
+
+This is the recovery procedure used for the completed full-matrix run.
+
+## Compare Conditions
+
+Each run writes a `sequential_summary.json` beneath its configured `jobs_dir`. Compare one or more conditions against an aligned baseline with:
 
 ```bash
-# 构建
-docker build -t memory-agent .
-
-# 运行命令
-docker run -e DEEPSEEK_API_KEY=$DEEPSEEK_API_KEY memory-agent info -m /app/memories/swebench-verified
-
-# 挂载本地目录
-docker run \
-  -e DEEPSEEK_API_KEY=$DEEPSEEK_API_KEY \
-  -v $(pwd)/memories:/app/memories \
-  -v $(pwd)/jobs:/app/jobs \
-  memory-agent sequential -c harbor/configs/experiments/e31_seq_full.yaml
-
-# Docker Compose
-docker compose run mtl experiment -c harbor/configs/experiments/e1_full.yaml
+python harbor/compare_ablation.py \
+  --baseline path/to/no_memory/sequential_summary.json \
+  --experiments \
+    path/to/cogent/sequential_summary.json \
+    path/to/mtl/sequential_summary.json \
+  --output-dir comparisons/
 ```
 
----
+The comparison output includes aligned pass rates and per-task PASS/FAIL changes. For statistical analysis, use only tasks with a valid binary outcome in both paired conditions and report recoveries, regressions, and the two-sided exact McNemar test.
 
-## Python API
+## Output Directories
 
-```python
-from mtl import CognitiveRetriever, MemoryExtractor
-from mtl.pipeline import ExperimentPipeline, ExperimentConfig
-from mtl.pipeline.sequential import SequentialPipeline, SequentialConfig
+- `jobs/sequential/<condition>/`: agent trajectories, verifier outcomes, and sequential summaries
+- `memories/sequential-pool-<condition>/`: persistent memory pools
+- `comparisons/`: optional aligned comparison reports
 
-# 检索
-retriever = CognitiveRetriever("memories/swebench-verified")
-results = retriever.retrieve("修复数据管道中的 KeyError", top_k=3)
-for r in results:
-    print(r["level"], r["type"], r["combined_score"])
+Keep results and memory pools for different conditions separate. Reusing a pool across conditions invalidates the comparison.
 
-# 提取
-extractor = MemoryExtractor(
-    jobs_dir="jobs/baseline",
-    memory_dir="memories/swebench-verified",
-    only_passed=True,
-)
-extractor.extract_batch(start=0, limit=100)
+## Reproducibility Notes
 
-# 批量实验
-config = ExperimentConfig(
-    name="my-exp",
-    source_start=0, source_end=51,
-    target_start=100, target_end=200,
-    jobs_dir="jobs/my-exp",
-)
-pipeline = ExperimentPipeline(config)
-results = pipeline.run()
-print(f"通过率: {results['pass_rate']:.1f}%")
+- The evaluation sample contains 100 SWE-bench Verified tasks selected with seed 42 and processed in sorted identifier order.
+- Every condition uses the same task order and a 150-step agent limit.
+- A task is resolved only when the official verifier returns reward 1.
+- Infrastructure failures remain in the fixed 100-task denominator and should be reported separately.
+- A repaired infrastructure failure must be rerun from the preceding memory checkpoint together with all later tasks.
+- Most reported conditions contain one stochastic execution of one task order. Small differences should therefore be interpreted cautiously.
+- The reported full COGENT pipeline uses approximately five memory-construction calls per completed trajectory and two retrieval-side calls per task after the first. This is training-free, but it is not cost-free.
 
-# 顺序实验（增量记忆池）
-config = SequentialConfig(
-    name="my-seq-exp",
-    start_index=0, end_index=500,
-    pool_dir="memories/sequential-pool",
-    jobs_dir="jobs/sequential",
-)
-pipeline = SequentialPipeline(config)
-summary = pipeline.run()
-print(f"最终通过率: {summary['pass_rate']:.1f}% "
-      f"({summary['passed']}/{summary['total_tasks']})")
-```
+## Citation
+
+The paper citation will be added after publication. Until then, please cite the repository URL and the project name:
+
+> COGENT: Cognitive Dimension-Aware Memory for Code Agents.
+
+## Acknowledgments
+
+The evaluation pipeline builds on Harbor, mini-SWE-agent, SWE-bench Verified, and the compared memory methods. Please consult the corresponding projects and papers for their licenses and citation requirements.

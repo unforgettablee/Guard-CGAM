@@ -163,7 +163,7 @@ def extract_cognitive_query(task_text: str,
 
     try:
         response = _get_deepseek_client().chat.completions.create(
-            model=os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
+            model=os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash"),
             messages=[
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": f"### Task:\n{task_text}"},
@@ -476,7 +476,7 @@ def _batch_cognitive_compare(query_profile: dict, memory_briefs: list[str]) -> l
 
     try:
         response = _get_deepseek_client().chat.completions.create(
-            model=os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
+            model=os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash"),
             messages=[
                 {"role": "system", "content": BATCH_COGNITIVE_RERANK_PROMPT},
                 {"role": "user", "content": (
