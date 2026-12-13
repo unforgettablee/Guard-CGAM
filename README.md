@@ -1,3 +1,20 @@
+# Guard-CGAM
+
+## Guard v3 + CGAM v2 for VibeMemBench
+
+[Version branch](https://github.com/unforgettablee/Guard-CGAM/tree/guard-v3-cgam-v2) · [Installation and experiments](https://github.com/unforgettablee/Guard-CGAM/blob/guard-v3-cgam-v2/guard_v3/README.md) · [Dependencies](https://github.com/unforgettablee/Guard-CGAM/blob/guard-v3-cgam-v2/requirements.txt) · [Offline tests](https://github.com/unforgettablee/Guard-CGAM/tree/guard-v3-cgam-v2/guard_v3/tests)
+
+Guard v3 manages context and detects repeated actions. CGAM v2 retrieves one experience from earlier issues in the same repository. The release includes a runner for all four combinations of agent policy and memory on 111 VibeMemBench tasks. Scoring was still in progress at release.
+
+```bash
+git clone --branch guard-v3-cgam-v2 https://github.com/unforgettablee/Guard-CGAM.git
+cd Guard-CGAM
+```
+
+The default branch retains the earlier CODEM implementation. The SWE-bench results below refer to that study.
+
+---
+
 # CODEM: Cognitive Dimension-Aware Experience Memory for Code Agents
 
 CODEM is a training-free experience-memory framework for software-engineering agents. It organizes completed debugging trajectories along two coordinates:
@@ -143,8 +160,8 @@ SWE-bench containers assume an x86 Linux environment. Other host architectures m
 ## Installation
 
 ```bash
-git clone https://github.com/unforgettablee/Cognitive-Dimension-Aware-Memory.git
-cd Cognitive-Dimension-Aware-Memory
+git clone https://github.com/unforgettablee/Guard-CGAM.git
+cd Guard-CGAM
 
 curl -LsSf https://astral.sh/uv/install.sh | sh
 uv venv --python 3.12
